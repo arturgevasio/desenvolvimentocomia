@@ -72,26 +72,34 @@ class LibraryDB:
         row = cur.fetchone()
         return Book.from_row(tuple(row)) if row else None
 
+    @staticmethod
+    def _book_params(book: Book) -> dict[str, str | int | None]:
+        return {
+            "id": book.id,
+            "isbn": book.isbn,
+            "title": book.title,
+            "author": book.author,
+            "publisher": book.publisher,
+            "year": book.year,
+            "shelf": book.shelf,
+            "position": book.position,
+            "cover_path": book.cover_path,
+            "added_at": book.added_at or Book.now_local(),
+            "notes": book.notes,
+        }
+
     def insert(self, book: Book) -> int:
         cur = self._conn.execute(
             """
             INSERT INTO books (
                 isbn, title, author, publisher, year, shelf, position,
                 cover_path, added_at, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (
+                :isbn, :title, :author, :publisher, :year, :shelf, :position,
+                :cover_path, :added_at, :notes
+            )
             """,
-            (
-                book.isbn,
-                book.title,
-                book.author,
-                book.publisher,
-                book.year,
-                book.shelf,
-                book.position,
-                book.cover_path,
-                book.added_at or Book.now_local(),
-                book.notes,
-            ),
+            self._book_params(book),
         )
         self._conn.commit()
         return int(cur.lastrowid)
@@ -102,22 +110,25 @@ class LibraryDB:
         self._conn.execute(
             """
             UPDATE books SET
-                isbn = ?, title = ?, author = ?, publisher = ?, year = ?,
-                shelf = ?, position = ?, cover_path = ?, notes = ?
-            WHERE id = ?
+                isbn = :isbn,
+                title = :title,
+                author = :author,
+                publisher = :publisher,
+                year = :year,
+                shelf = :shelf,
+                position = :position,
+                cover_path = :cover_path,
+                notes = :notes
+            WHERE id = :id
             """,
-            (
-                book.isbn,
-                book.title,
-                book.author,
-                book.publisher,
-                book.year,
-                book.shelf,
-                book.position,
-                book.cover_path,
-                book.notes,
-                book.id,
-            ),
+            self._book_params(book),
+        )
+        self._conn.commit()
+
+    def set_cover(self, book_id: int, cover_path: str) -> None:
+        self._conn.execute(
+            "UPDATE books SET cover_path = :cover_path WHERE id = :id",
+            {"cover_path": cover_path, "id": book_id},
         )
         self._conn.commit()
 

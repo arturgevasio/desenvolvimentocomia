@@ -8,7 +8,12 @@ from PIL import Image, ImageTk
 
 from bibliomania.database import LibraryDB
 from bibliomania.models import Book
-from bibliomania.services import download_cover, fetch_isbn_metadata, normalize_isbn
+from bibliomania.services import (
+    download_cover,
+    fetch_isbn_metadata,
+    import_local_cover,
+    normalize_isbn,
+)
 
 PLACEHOLDER_SIZE = (160, 240)
 
@@ -67,7 +72,7 @@ class BookForm(tk.Toplevel):
         ttk.Button(btns, text="Buscar ISBN", command=self._lookup_isbn).pack(
             side="left", padx=4
         )
-        ttk.Button(btns, text="Escolher capa…", command=self._pick_cover).pack(
+        ttk.Button(btns, text="Incluir capa local…", command=self._pick_cover).pack(
             side="left", padx=4
         )
         ttk.Button(btns, text="Salvar", command=self._save).pack(side="left", padx=4)
@@ -108,17 +113,32 @@ class BookForm(tk.Toplevel):
             self.cover_path = cover
         messagebox.showinfo("ISBN", "Dados preenchidos (quando disponíveis).", parent=self)
 
+    def _cover_stem(self) -> str:
+        isbn = normalize_isbn(self.vars["isbn"].get())
+        if isbn:
+            return isbn
+        if self.book and self.book.id is not None:
+            return f"book-{self.book.id}"
+        title = self.vars["title"].get().strip() or "capa"
+        return title
+
     def _pick_cover(self) -> None:
         path = filedialog.askopenfilename(
             parent=self,
-            title="Escolher capa",
+            title="Incluir capa local",
             filetypes=[
-                ("Imagens", "*.jpg *.jpeg *.png *.webp *.gif"),
+                ("Imagens", "*.jpg *.jpeg *.png *.webp *.gif *.bmp"),
                 ("Todos", "*.*"),
             ],
         )
-        if path:
-            self.cover_path = path
+        if not path:
+            return
+        try:
+            self.cover_path = import_local_cover(path, self.covers_dir, self._cover_stem())
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Capa local", str(exc), parent=self)
+            return
+        messagebox.showinfo("Capa local", "Imagem copiada para a pasta de capas.", parent=self)
 
     def _save(self) -> None:
         title = self.vars["title"].get().strip()
@@ -186,6 +206,9 @@ class BiblioManiaApp(tk.Tk):
             side="left", padx=4
         )
         ttk.Button(toolbar, text="Excluir", command=self._delete_book).pack(
+            side="left", padx=4
+        )
+        ttk.Button(toolbar, text="Capa local…", command=self._attach_local_cover).pack(
             side="left", padx=4
         )
 
@@ -326,6 +349,30 @@ class BiblioManiaApp(tk.Tk):
 
     def _save_edit(self, book: Book) -> None:
         self.db.update(book)
+        self._selected_id = book.id
+        self.refresh()
+
+    def _attach_local_cover(self) -> None:
+        book = self._current_book()
+        if not book or book.id is None:
+            return
+        path = filedialog.askopenfilename(
+            parent=self,
+            title="Incluir capa local",
+            filetypes=[
+                ("Imagens", "*.jpg *.jpeg *.png *.webp *.gif *.bmp"),
+                ("Todos", "*.*"),
+            ],
+        )
+        if not path:
+            return
+        stem = normalize_isbn(book.isbn) or f"book-{book.id}"
+        try:
+            cover_path = import_local_cover(path, self.covers_dir, stem)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Capa local", str(exc), parent=self)
+            return
+        self.db.set_cover(book.id, cover_path)
         self._selected_id = book.id
         self.refresh()
 

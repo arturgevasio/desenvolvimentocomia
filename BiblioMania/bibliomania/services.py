@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from PIL import Image
 
 OPENLIBRARY_ISBN = "https://openlibrary.org/isbn/{isbn}.json"
 OPENLIBRARY_COVER = "https://covers.openlibrary.org/b/isbn/{isbn}-M.jpg"
@@ -61,6 +64,32 @@ def _fetch_author_name(author_key: str, timeout: float) -> str:
         return data.get("name") or ""
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError):
         return ""
+
+
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
+
+
+def import_local_cover(source: str | Path, dest_dir: Path, stem: str) -> str:
+    """Copia uma imagem local para o diretório de capas e devolve o caminho gravado."""
+    src = Path(source).expanduser().resolve()
+    if not src.is_file():
+        raise FileNotFoundError(f"Arquivo de capa não encontrado: {src}")
+
+    try:
+        with Image.open(src) as img:
+            img.verify()
+    except OSError as exc:
+        raise ValueError(f"Arquivo não é uma imagem válida: {src}") from exc
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    ext = src.suffix.lower()
+    if ext not in IMAGE_EXTENSIONS:
+        ext = ".jpg"
+    safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._") or "capa"
+    dest = dest_dir / f"{safe_stem}{ext}"
+    if dest.resolve() != src:
+        shutil.copy2(src, dest)
+    return str(dest)
 
 
 def download_cover(isbn: str, dest_dir: Path, timeout: float = 8.0) -> str:
